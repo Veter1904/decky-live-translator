@@ -8,12 +8,16 @@ export interface TranslatedSegment {
   background: [number, number, number]; foreground: string; centered: boolean; shownAt?: number;
   // Where a mark that is not text (the picture of a button, an icon) ends left of the text and begins right of it (fractions of the width): the plate stays off it
   stopLeft?: number; stopRight?: number;
+  // The height of the capital letters of the original, measured from its pixels (a fraction of the height); missing when they could not be told apart
+  capHeight?: number;
 }
 export interface TranslatorResult { original: string; translated: string; segments: TranslatedSegment[]; bounds?: Region }
 export interface ElementResult { id: number; role: string; result: TranslatorResult }
 
-// The height of the letters of one line is at most this share of its box; a translation up to this much wider than the original keeps its size, a longer one is
-// set smaller (not below this share) before the plate grows
+// The height of the capital letters of the font of the plates, as a share of its size (Motiva Sans, Noto Sans)
+const PLATE_CAP = 0.71
+// Without measured letters: the size for one line is taken from at most this share of its box. A translation up to this much wider than the original keeps its
+// size, a longer one is set smaller (not below this share) before the plate grows
 const ONE_LINE_SHARE = 0.76
 const NEAR_WIDTH = 1.2
 const NEAR_SHRINK = 0.84
@@ -191,11 +195,14 @@ export function segmentStyle(segment: TranslatedSegment, viewport: { width: numb
         allowed = Math.max(allowed, below === undefined ? panelHeight : Math.min(panelHeight, (below - segment.rect.y) * viewport.height - 6))
     }
 
-    // The size of the original text; shrunk when the translation is longer than the original and would not fit
-    // A line of letters is never as tall as its whole box: the height measured for a text with an outline on a busy picture can be the whole box, which makes
-    // the translation much bigger than the original
+    // The size of the original text; shrunk when the translation is longer than the original and would not fit.
+    // It comes from the letters of the original: capitals of the same height. Where they could not be measured, from the box; a line of letters is never as tall
+    // as its whole box (the height measured for a text with an outline on a busy picture can be the whole box, which makes the translation much bigger)
     const letters = lines === 1 ? Math.min(segment.lineHeight, segment.rect.h * ONE_LINE_SHARE) : segment.lineHeight
-    let size = autoFont ? Math.min(56, Math.max(12, letters * viewport.height * 1.02)) : fixedSize
+    // (a measurement can be wrong, a picture taken for a letter: one line is never set much bigger than its box)
+    const fromLetters = segment.capHeight === undefined ? undefined : segment.capHeight * viewport.height / PLATE_CAP
+    const wantedSize = fromLetters === undefined ? letters * viewport.height * 1.02 : (lines === 1 ? Math.min(fromLetters, segment.rect.h * viewport.height * 1.2) : fromLetters)
+    let size = autoFont ? Math.min(56, Math.max(12, wantedSize)) : fixedSize
     // Text of the same kind (the same height of the original) is set in the same size: the translations are of different lengths, but the lines must not float
     if(sizeCap !== undefined){
         size = Math.min(size, sizeCap)

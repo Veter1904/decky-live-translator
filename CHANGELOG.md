@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- **The translation is the size of the original.** The plugin now measures the capital letters of the original in the picture and sets the translation so that its capitals are as tall. Before, the size came from the box around the text, which is taller than the letters by a different amount in every game: the same menu could get translations too small or too big. Where the letters cannot be told apart, the box is used as before.
+
 ## 0.6.5
 
 - **A simpler panel for players:** the diagnostics (found blocks, recordings, saved frames) and the numbers of the engine are hidden. Press the version at the bottom of the panel seven times to show or hide them.

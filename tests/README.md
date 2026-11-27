@@ -121,6 +121,13 @@ stale elements go after one or two looks (not three), `lag` (longest time the th
 `tests/data_limits_test.py` (memory limits, usage report, clearing that spares the glossary), `tests/helper_retention_test.py` (recordings: keep, size, age; leftovers), `tests/harness/memorystale.ts` (old once-used texts are forgotten).
 `bin/dlt_retention.py` holds the logic (the helper starts threads when imported, so it could not be tested). The worker blob addresses are given back when the translator stops; `changeTimes` is capped.
 
+## 0.7.0: the size of the letters
+
+`python tests/synth/make_size_frames.py tests/synth/frames_size <game frames ...>` writes lines of text of known sizes (ten fonts; plain, outlined, shadowed, on panels, dim, dark on light) over frames of games, with the truth.
+`sizetest.cjs ../synth/frames_size` (`ENTRY=sizetest node build.cjs`) compares the height of the capitals taken from the box (0.6.5) and measured from the letters (`engine/letters.ts`);
+without options the boxes are made around the truth like a detector's, with `ENGINE=1` they come from the engine and the reader (`DBG=1` lists the misses). `sizepreview.cjs <out> name=frame.png ...`
+writes pages that draw the plates over a real frame both ways (build `tests/preview/preview.js` first).
+
 ## 0.6.0: languages and the store
 
 * `i18ntest.ts`: every language of the interface has every string with the same `{places}` as English; the language is chosen by the language of Steam (`interfaceLanguageFor`); names of languages come from `Intl.DisplayNames`. `tests/settings_test.py`: first start (fresh, private defaults) and the migration of an older install.

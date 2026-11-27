@@ -4,7 +4,7 @@
 
 ![Live Translator](docs/store-image.png)
 
-> **Status: beta (0.6).** It works well on menus, item names, short phrases and subtitles; long paragraphs are still noisier, and the plugin is being tested on more games. Bug reports with the game name are very welcome (see [Reporting problems](#reporting-problems)).
+> **Status: beta (0.7).** It works well on menus, item names, short phrases and subtitles; long paragraphs are still noisier, and the plugin is being tested on more games. Bug reports with the game name are very welcome (see [Reporting problems](#reporting-problems)).
 
 A [Decky Loader](https://decky.xyz) plugin that translates the on-screen text of **any game on the Steam Deck**, live and automatically: menus, item names, descriptions, subtitles.
 The translation is drawn over the original text, in the colours of the original letters, and follows the text when it scrolls or moves. No button to press, no area to select.

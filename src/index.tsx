@@ -184,7 +184,7 @@ function OverlayLayer() {
   const all = shown.map((i) => i.segment);
   // First every plate gets the size it needs on its own, then plates of one kind (the same height of the original) are set in one size
   const ownStyles = shown.map((item, index) => segmentStyle(item.segment, vp, true, 26, 1, nextBelow(all, index), sideLimits(all, index), item.bounds, undefined, nextAbove(all, index)));
-  const caps = sizeCaps(shown.map((item) => item.segment.lineHeight), ownStyles.map((st) => Number(String(st.fontSize).replace("px", "")) || 14));
+  const caps = sizeCaps(shown.map((item) => item.segment.capHeight ?? item.segment.lineHeight * 0.72), ownStyles.map((st) => Number(String(st.fontSize).replace("px", "")) || 14));
 
   // Measure the plates that are really on screen (a translation may be bigger than the original) for the engine's mask
   useLayoutEffect(() => {

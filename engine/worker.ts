@@ -8,6 +8,7 @@ import { ocrStats, setReaderMode } from './vendor/ocr'
 import { abandonRemoteReader, initPpocr, ppocrStats, remoteStats, serveReader, setWordList, useRemoteReaders } from './vendor/ppocr'
 import { initEnv, makeCanvas } from './env'
 import { findStops } from './obstacles'
+import { measureLetters } from './letters'
 
 const ctx: any = self
 
@@ -171,8 +172,36 @@ function addStops(results: any[]): any[] {
     return results
 }
 
+/** The height of the capital letters of every text, measured from its pixels (see letters.ts): the page sets the translation in the same size. */
+const measured = new Map<string, { cap: number; w: number; h: number }>()
+function addLetters(results: any[]): any[] {
+    const w = video.videoWidth, h = video.videoHeight
+    if (clean === null || w < 16 || h < 16 || clean.length !== w * h * 4) return results
+    for (const item of results) {
+        for (const segment of item.result.segments) {
+            const key = item.id + '\n' + segment.original
+            const rect = { x: segment.rect.x * w, y: segment.rect.y * h, w: segment.rect.w * w, h: segment.rect.h * h }
+            // A text is measured once while its box stays the same: the size must not jump with every look (and the picture under it may have changed already)
+            let known = measured.get(key)
+            if (known === undefined || Math.abs(rect.h / known.h - 1) > 0.15 || Math.abs(rect.w / known.w - 1) > 0.15) {
+                const bg = segment.background
+                const lines = Math.max(1, Math.round(segment.rect.h / Math.max(0.001, segment.lineHeight)))
+                const letters = measureLetters(clean, w, h, rect, segment.original, lines, (bg[0] * 299 + bg[1] * 587 + bg[2] * 114) / 1000)
+                known = letters === null ? undefined : { cap: letters.cap / h, w: rect.w, h: rect.h }
+                if (known !== undefined) {
+                    if (measured.size > 400) measured.clear()
+                    measured.set(key, known)
+                }
+            }
+            if (known !== undefined) segment.capHeight = known.cap
+        }
+    }
+    return results
+}
+
 function start() {
     engine?.stop()
+    measured.clear()
     engine = new ElementsEngine({
         getVideo: () => (video.videoWidth > 0 ? video : null),
         getBox: () => ({ width: video.videoWidth || 1280, height: video.videoHeight || 800 }),
@@ -201,7 +230,7 @@ function start() {
                 ctx.postMessage({ type: 'translate', id, text, source, target })
             })
         },
-        onResults: (results: any) => ctx.postMessage({ type: 'results', results: addStops(JSON.parse(JSON.stringify(results))) }),
+        onResults: (results: any) => ctx.postMessage({ type: 'results', results: addLetters(addStops(JSON.parse(JSON.stringify(results)))) }),
         onStatus: (status: any) => ctx.postMessage({ type: 'status', status }),
         // The blocks the engine found (what Greenlight's debug view shows), only while the player wants to see them
         onFrames: (frames: any) => { if (settings.debug) ctx.postMessage({ type: 'frames', frames: JSON.parse(JSON.stringify(frames)) }) },

@@ -96,6 +96,10 @@ const FAST_LOOK_MS = 220
 const SETTLE_LIMIT_MS = 5000
 // Only a place of text this small (fraction of the picture) can be a text that is typed: a box with a hand-drawn frame that boils is not
 const TYPING_MAX_AREA = 0.04
+// A text whose place has become longer or taller than it was read, by this many heights of its letters (at least this part of the screen), is read again:
+// the reading was made before the end of a typed line (or the last line of a paragraph) had appeared
+const GROWN_HEIGHTS = 0.8
+const GROWN_MIN = 0.012
 // A shown text whose new readings fail is kept for this many failures in a row (a reading fails now and then; a text that has really gone is seen by its pixels)
 const KEEP_FAILURES = 3
 // The detector of the modern reader finds the places of text the scout misses (stylized letters, text on a busy picture). It takes some
@@ -113,6 +117,15 @@ const DETECT_CHANGE = 6
 // Lines of text that stand one under the other with the same left edge, the same height and a small gap are one paragraph: they are read and translated together
 const PARAGRAPH_GAP = 0.7
 const PARAGRAPH_MAX_LINES = 14
+// A block of the scout holds a whole text of the detector when this much of the text is in it; otherwise the blocks that lie this much inside it
+// give way to it: of a paragraph when one of them is several rows high (the scout itself saw a paragraph there, not separate items)
+const WHOLE_PARAGRAPH = 0.85
+// ... of one line nearly all of it: a block that lacks only the last word next to a piece with that word is still a cut line
+const WHOLE_LINE = 0.95
+const PART_OF_PARAGRAPH = 0.75
+const SEVERAL_ROWS = 1.4
+// The pieces of one line give way to it when together they reach over this much of its length
+const LINE_SPAN = 0.65
 // An element is not read more often than this (a text that is still the same is not worth it)
 const READ_GAP_MS = 600
 const SHOWN_READ_GAP_MS = 1800
@@ -181,7 +194,17 @@ const GOOD_COVERAGE = 0.6
 // The picture in grey is tried (it takes time) only for places that look like text to the scout
 const RAW_MIN_SCORE = 50
 
+// Written with RegExp: the build compiles for an old target that does not accept the "u" flag in a pattern written as one
 const LETTER = new RegExp('\\p{L}', 'gu')
+const HAS_LETTER = new RegExp('\\p{L}', 'u')
+const NOT_LETTER = new RegExp('[^\\p{L}]', 'gu')
+const NOT_ALNUM = new RegExp('[^\\p{L}\\p{N}]', 'gu')
+const NOT_WORD = new RegExp('[^\\p{L}\\p{N}\' ]+', 'gu')
+
+/** Is `next` the reading `before` with more at its end (the rest of a line that was read while it was typed)? Then it is not the same text. */
+function typedFurther(next: string, before: string): boolean {
+    return next.length >= before.length + 2 && next.startsWith(before.slice(0, Math.max(1, before.length - 3)))
+}
 
 interface Segment extends TranslatedSegment {
     template: string;
@@ -220,6 +243,8 @@ interface Element {
     // The pixels of the text changed much since it was read: a reading that finds nothing now takes the plate away at once
     strongChange?: boolean;
     watchSig?: Uint8Array;
+    // The place that was read last
+    readRect?: Region;
     // The signature of the last look and whether the text changed since the look before (typing); since when it has not settled
     lastCells?: Uint8Array;
     changing?: boolean;
@@ -306,6 +331,9 @@ function brightnessOf(color: number[]): number {
 const CHROMA = 90
 // The mask of dark letters is an outline (the letters are inside it) when it is this dark
 const OUTLINE_BLACK = 45
+// Light letters of which at least this share are bright and without a colour are white letters (the rest are highlighted words)
+const WHITE_LUMA = 150
+const WHITE_MOST = 0.5
 
 /**
  * The colour of the letters in a place of the picture, or null when there is not enough to tell. Letters that are drawn with
@@ -325,6 +353,10 @@ function inkColor(pixels: Uint8ClampedArray, mask: Uint8Array, width: number, he
     let cg = 0
     let cb = 0
     let colored = 0
+    let wr = 0
+    let wg = 0
+    let wb = 0
+    let white = 0
     for(let y = y0; y < y1; y++){
         for(let x = x0; x < x1; x++){
             const i = y * width + x
@@ -342,8 +374,18 @@ function inkColor(pixels: Uint8ClampedArray, mask: Uint8Array, width: number, he
                 g += pg
                 b += pb
                 count++
+                if(Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= CHROMA && pr * 0.299 + pg * 0.587 + pb * 0.114 >= WHITE_LUMA){
+                    wr += pr
+                    wg += pg
+                    wb += pb
+                    white++
+                }
             }
         }
+    }
+    // White text with some words picked out in a colour stays white: the colour of the few words (or of a coloured background) is not the colour of the text
+    if(polarity === 'light' && count >= 8 && white >= count * WHITE_MOST){
+        return [Math.round(wr / white), Math.round(wg / white), Math.round(wb / white)]
     }
     if(count < 8){
         return colored >= 12 ? [Math.round(cr / colored), Math.round(cg / colored), Math.round(cb / colored)] : null
@@ -641,8 +683,11 @@ export default class ElementsEngine {
     _scanning = false
     // How many looks were made (for the performance report)
     _scans = 0
-    _detected: Array<{ x: number; y: number; w: number; h: number; polarity: Polarity }> = []
+    _detected: Array<{ x: number; y: number; w: number; h: number; polarity: Polarity; lines: number }> = []
     _detectedAt = 0
+    // A text is being written or has changed (a new piece of text, letters that change, a text that grew): the detector looks again soon, so that
+    // the whole of a typed text is seen when it is complete, not when the detector's turn comes
+    _detectWanted = false
     _detectMs = 0
     _lastDetectMs = 0
     _detectThumb: Uint8Array | null = null
@@ -691,7 +736,7 @@ export default class ElementsEngine {
      * the worker without being copied and the text pixels come back the same way.
      */
     /** The boxes of lines that make a paragraph (same left edge, same height, a small gap between) become one box. */
-    _joinParagraphs(boxes: Array<{ x: number; y: number; w: number; h: number }>): Array<{ x: number; y: number; w: number; h: number }> {
+    _joinParagraphs(boxes: Array<{ x: number; y: number; w: number; h: number }>): Array<{ x: number; y: number; w: number; h: number; lines: number }> {
         const sorted = boxes.slice().sort((a, b) => a.y - b.y || a.x - b.x)
         const groups: Array<{ x: number; y: number; w: number; h: number; lines: number; lastH: number; lastX: number }> = []
         for(const box of sorted){
@@ -719,11 +764,11 @@ export default class ElementsEngine {
                 group.lastX = box.x
             }
         }
-        return groups.map((g) => ({ x: g.x, y: g.y, w: g.w, h: g.h }))
+        return groups.map((g) => ({ x: g.x, y: g.y, w: g.w, h: g.h, lines: g.lines }))
     }
 
     /** The places of text the detector finds (fractions of the picture), taken again when the picture has changed. */
-    async _detectBlocks(pixels: Uint8ClampedArray, width: number, height: number): Promise<Array<{ x: number; y: number; w: number; h: number; polarity: Polarity }>> {
+    async _detectBlocks(pixels: Uint8ClampedArray, width: number, height: number): Promise<Array<{ x: number; y: number; w: number; h: number; polarity: Polarity; lines: number }>> {
         const now = Date.now()
         // A coarse grey copy of the picture: has it changed since the detector looked?
         const tw = 64
@@ -742,12 +787,13 @@ export default class ElementsEngine {
             }
             change /= thumb.length
         }
-        const due = this._detectThumb === null || now - this._detectedAt >= DETECT_MAX_GAP_MS || (change > DETECT_CHANGE && now - this._detectedAt >= Math.max(DETECT_GAP_MS, this._lastDetectMs * (ppocrRemote() ? DETECT_SLOW_FACTOR_REMOTE : DETECT_SLOW_FACTOR)))
+        const due = this._detectThumb === null || now - this._detectedAt >= DETECT_MAX_GAP_MS || ((change > DETECT_CHANGE || this._detectWanted) && now - this._detectedAt >= Math.max(DETECT_GAP_MS, this._lastDetectMs * (ppocrRemote() ? DETECT_SLOW_FACTOR_REMOTE : DETECT_SLOW_FACTOR)))
         if(!due){
             return this._detected
         }
         this._detectThumb = thumb
         this._detectedAt = now
+        this._detectWanted = false
         const detectStarted = Date.now()
         const boxes = await ppocrDetectBoxes(pixels, width, height)
         this._lastDetectMs = Date.now() - detectStarted
@@ -781,7 +827,7 @@ export default class ElementsEngine {
                     total++
                 }
             }
-            return { x: box.x / width, y: box.y / height, w: box.w / width, h: box.h / height, polarity: (bright < total * 0.5 ? 'light' : 'dark') as Polarity }
+            return { x: box.x / width, y: box.y / height, w: box.w / width, h: box.h / height, polarity: (bright < total * 0.5 ? 'light' : 'dark') as Polarity, lines: box.lines }
         })
         return this._detected
     }
@@ -1059,12 +1105,25 @@ export default class ElementsEngine {
         const masks = analysed.masks
         const blocks = analysed.blocks.slice()
         for(const found of detected){
-            if(blocks.length >= MAX_BLOCKS){
-                break
-            }
             const area = found.w * found.h
+            // A text that the scout has only in parts is taken whole, as the detector sees it, otherwise the parts are translated on their own:
+            // a paragraph of which the scout has two lines of three (a short last line, or one that something of the picture touches, is missing),
+            // or one line that the scout cut at the spaces between the words (the letters of a big picture are further apart)
+            const whole = found.lines === 1 ? WHOLE_LINE : WHOLE_PARAGRAPH
+            if(area > 0 && !blocks.some(block => inside(found, block) > whole)){
+                const row = found.h / found.lines
+                const parts = blocks.filter(block => inside(block, found) > PART_OF_PARAGRAPH)
+                const cut = found.lines === 1
+                    ? parts.length > 1 && Math.max(...parts.map(block => block.x + block.w)) - Math.min(...parts.map(block => block.x)) > found.w * LINE_SPAN
+                    : parts.some(block => block.h > row * SEVERAL_ROWS)
+                if(cut){
+                    for(const part of parts){
+                        blocks.splice(blocks.indexOf(part), 1)
+                    }
+                }
+            }
             const known = blocks.some(block => inside(found, block) > 0.5 || (inside(block, found) > 0.7 && block.w * block.h > area * 0.3))
-            if(!known && area > 0){
+            if(!known && area > 0 && blocks.length < MAX_BLOCKS){
                 blocks.push({ x: found.x, y: found.y, w: found.w, h: found.h, polarity: found.polarity, role: classify(found), score: 300, plate: false, detected: true })
             }
         }
@@ -1220,6 +1279,7 @@ export default class ElementsEngine {
                     seen: 0, missed: 0, state: 'new', dirty: false, dirtySince: now, reading: false, readAt: 0, deadUntil: 0, deadCount: 0,
                     sig: null, sigSum: 0, segments: [], detected: block.detected === true,
                 }
+                this._detectWanted = true
                 this._elements.push(best)
             }
             taken.add(best)
@@ -1560,8 +1620,24 @@ export default class ElementsEngine {
                 element.changingSince = now
             }
             this._lookChanged = true
+            this._detectWanted = true
         }
         element.changing = moved
+
+        // The text has grown to the right or downwards since it was read (a few words more change too few of its pixels to be seen below)
+        const read = element.readRect
+        if(element.state === 'text' && read !== undefined && element.segments.length > 0){
+            const margin = Math.max(GROWN_MIN, element.segments[0].lineHeight * GROWN_HEIGHTS)
+            const sameStart = Math.abs(rect.x - read.x) < margin && Math.abs(rect.y - read.y) < margin
+            if(sameStart && (rect.x + rect.w > read.x + read.w + margin || rect.y + rect.h > read.y + read.h + margin)){
+                element.rect = rect
+                this._detectWanted = true
+                if(!element.dirty){
+                    element.dirty = true
+                    element.dirtySince = now
+                }
+            }
+        }
 
         if(element.state === 'new'){
             if(!element.dirty && element.seen >= this._need(element)){
@@ -1723,6 +1799,7 @@ export default class ElementsEngine {
         element.dirty = false
         element.reading = true
         element.readAt = Date.now()
+        element.readRect = element.rect
         const strong = element.strongChange === true
         element.strongChange = false
 
@@ -1816,9 +1893,9 @@ export default class ElementsEngine {
 
         // Short words only ("and i as") from a place that only the detector found: the pattern of an ornament, not a sentence
         if(result !== null && element.detected === true){
-            const words = result.segments.flatMap(segment => segment.text.split(/\s+/)).filter(word => /\p{L}/u.test(word))
+            const words = result.segments.flatMap(segment => segment.text.split(/\s+/)).filter(word => HAS_LETTER.test(word))
             const letters = result.segments.reduce((sum, segment) => sum + (segment.text.match(LETTER) || []).length, 0)
-            if(words.length >= 3 && words.every(word => word.replace(/[^\p{L}]/gu, '').length <= 3) && letters < 10){
+            if(words.length >= 3 && words.every(word => word.replace(NOT_LETTER, '').length <= 3) && letters < 10){
                 result = null
             }
         }
@@ -1885,7 +1962,7 @@ export default class ElementsEngine {
             const screen = videoRectToScreen(video.videoWidth, video.videoHeight, box.width, box.height, settings.fit, raw.rect)
             const lineHeight = videoRectToScreen(video.videoWidth, video.videoHeight, box.width, box.height, settings.fit, { x: 0, y: 0, w: 0, h: raw.lineHeight }).h
             const template = templateKey(raw.text)
-            const same = old.find(segment => !used.has(segment) && (segment.template === template || isSameReading(template, segment.template)))
+            const same = old.find(segment => !used.has(segment) && (segment.template === template || (!typedFurther(template, segment.template) && isSameReading(template, segment.template))))
 
             if(same !== undefined){
                 used.add(same)
@@ -2035,8 +2112,8 @@ export default class ElementsEngine {
                     continue
                 }
                 // only the same text : another text at the same place is not a copy
-                const textA = a.segment.original.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
-                const textB = b.segment.original.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')
+                const textA = a.segment.original.toUpperCase().replace(NOT_ALNUM, '')
+                const textB = b.segment.original.toUpperCase().replace(NOT_ALNUM, '')
                 if(textA.length === 0 || textB.length === 0 || textA !== textB){
                     continue
                 }
@@ -2051,7 +2128,7 @@ export default class ElementsEngine {
         // One text has one plate. A paragraph is found at several sizes (the paragraph, its lines, a piece of a line) and each is read on its own, some of the readings with
         // words lost or broken: of two plates that lie one over the other, the part goes when the other has its words, and a broken piece inside a bigger text goes.
         if((globalThis as any).DLT_NODEDUPE !== true){
-            const wordsOf = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(word => word.length >= 3)
+            const wordsOf = (text: string) => text.toLowerCase().replace(NOT_WORD, ' ').split(/\s+/).filter(word => word.length >= 3)
             for(const a of flat){
                 if(dropped.has(a.segment)){
                     continue
@@ -2091,7 +2168,7 @@ export default class ElementsEngine {
         // A piece that is lower than the lines of the text around it (the same part of the screen) and does not read as words, or has a few letters only, is a part of a line that was cut out wrongly
         if((globalThis as any).DLT_NODEDUPE !== true){
             for(const a of flat){
-                if(dropped.has(a.segment) || (wordPlausibility(a.segment.original) >= COVER_SLIVER_QUALITY && (a.segment.original.match(/\p{L}/gu) || []).length > COVER_SLIVER_LETTERS)){
+                if(dropped.has(a.segment) || (wordPlausibility(a.segment.original) >= COVER_SLIVER_QUALITY && (a.segment.original.match(LETTER) || []).length > COVER_SLIVER_LETTERS)){
                     continue
                 }
                 const peers = flat.filter(b => b !== a && !dropped.has(b.segment) && Math.abs(b.segment.rect.y - a.segment.rect.y) < COVER_SLIVER_COLUMN && b.segment.lineHeight > 0 && wordPlausibility(b.segment.original) >= 0.9).map(b => b.segment.lineHeight).sort((x, y) => x - y)

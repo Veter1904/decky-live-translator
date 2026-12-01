@@ -128,6 +128,13 @@ stale elements go after one or two looks (not three), `lag` (longest time the th
 without options the boxes are made around the truth like a detector's, with `ENGINE=1` they come from the engine and the reader (`DBG=1` lists the misses). `sizepreview.cjs <out> name=frame.png ...`
 writes pages that draw the plates over a real frame both ways (build `tests/preview/preview.js` first).
 
+## 0.7.1: dialogue boxes as one text
+
+`python tests/synth/make_dialog_frames.py tests/synth/frames_dialog` draws dialogue boxes of three wrapped lines (line spacing 1.35 to 1.85 of the size of the font, a short last line,
+words in another colour) and menus of separate items. `paratest.cjs ../synth/frames_dialog` (`ENTRY=paratest node build.cjs`, needs `PPOCR_HOME`) counts the dialogues that are shown
+as one text and the menus whose items stay separate (`DBG=1` prints the plates and their colours, `BOXES=1` the places found). Before: 2/24 dialogues, 7/8 menus.
+`evalset` on the recorded sets: 113/129 expected texts before and after (`READER=both`).
+
 ## 0.6.0: languages and the store
 
 * `i18ntest.ts`: every language of the interface has every string with the same `{places}` as English; the language is chosen by the language of Steam (`interfaceLanguageFor`); names of languages come from `Intl.DisplayNames`. `tests/settings_test.py`: first start (fresh, private defaults) and the migration of an older install.

@@ -21,6 +21,8 @@ const PLATE_CAP = 0.71
 const ONE_LINE_SHARE = 0.76
 const NEAR_WIDTH = 1.2
 const NEAR_SHRINK = 0.84
+// A text that reaches past this share of the width of the screen stands at its right edge
+const RIGHT_EDGE = 0.9
 
 let measureContext: any
 
@@ -144,12 +146,16 @@ export function segmentStyle(segment: TranslatedSegment, viewport: { width: numb
     const gapRight = segment.stopRight === undefined ? undefined : Math.max(0, segment.stopRight * viewport.width - textRight)
     const near = segment.rect.h * viewport.height * 1.3
     const holdLeft = gapLeft !== undefined && gapLeft < near && (gapRight === undefined || gapRight >= gapLeft)
-    const holdRight = !holdLeft && gapRight !== undefined && gapRight < near
-    const centered = segment.centered && !holdLeft && !holdRight
+    const markHoldsRight = !holdLeft && gapRight !== undefined && gapRight < near
+    const centered = segment.centered && !holdLeft && !markHoldsRight
 
     // One line of the original stays one line: the translation may grow sideways (as far as the picture goes),
     // so it does not wrap onto the line below, which is another piece of text
     const lines = linesOf(segment, viewport)
+    // A line that ends at the right edge of the screen (the task of a quest, a counter) and whose translation does not fit before the edge grows to the left
+    const atRightEdge = !centered && !holdLeft && lines === 1 && textRight > viewport.width * RIGHT_EDGE && textRight - originalWidth / 2 > viewport.width / 2
+        && textWidth(segment.translated, Math.max(12, segment.lineHeight * viewport.height * ONE_LINE_SHARE)) > viewport.width - left - 24
+    const holdRight = markHoldsRight || atRightEdge
     let room = centered
         ? 2 * Math.min(centerX, viewport.width - centerX) - 16
         : (holdRight ? textRight - 8 : viewport.width - left - 8)

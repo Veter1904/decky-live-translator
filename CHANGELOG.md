@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.2
+
+- **A line no longer falls apart into its words on a big screen.** On a 1920x1080 picture a line of dialogue or a title could be translated in pieces that lay over each other and over the original. When the text detector sees the line as one, it is now read as one.
+- **Typed dialogues are translated to the end.** A line that was caught while it was still appearing letter by letter could stay cut off: the plugin now looks again soon after the text grows, reads it again, and replaces the unfinished translation.
+- **A short task or counter at the right edge of the screen** grows to the left when its translation is longer, instead of wrapping onto two lines.
+
+## 0.7.1
+
+- **Dialogue boxes are translated whole.** Three lines of a dialogue with wide line spacing, often with a short last line or words picked out in another colour, could fall apart: the last line was translated on its own ("of course." came out as "course"), or a paragraph broke into many pieces. Lines of one paragraph now stay together when the letters, the left edge and the sentence say so; menus keep their separate items.
+- **A few highlighted words no longer colour the whole translation:** white text stays white.
+
 ## 0.7.0
 
 - **The translation is the size of the original.** The plugin now measures the capital letters of the original in the picture and sets the translation so that its capitals are as tall. Before, the size came from the box around the text, which is taller than the letters by a different amount in every game: the same menu could get translations too small or too big. Where the letters cannot be told apart, the box is used as before.

@@ -18,3 +18,4 @@ tests/frames/
 scripts/patch_*.py
 tests/synth/frames/
 tests/synth/frames_size/
+tests/synth/frames_dialog/

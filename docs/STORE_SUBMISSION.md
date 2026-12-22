@@ -1,5 +1,7 @@
 # Submitting Live Translator to the Decky Plugin Store
 
+> **Not submitted (checked on 2026-12-22).** The store does not accept LLM-written code, and its form asks to confirm that generative AI was not used to write a majority of the code. Most of this plugin was written with an AI assistant, so it is distributed through the GitHub releases. The notes below are kept for reference.
+
 What the Decky team asks for is on https://wiki.deckbrew.xyz/en/plugin-dev/submitting-plugins and https://wiki.deckbrew.xyz/en/plugin-dev/review-and-testing (read on 2026-11-26). This file says where the plugin stands against it.
 
 ## Blockers (decide before submitting)

@@ -23,8 +23,10 @@ The translation is drawn over the original text, in the colours of the original 
 
 ## Install
 
-- **Decky store:** open the Decky store and install *Live Translator* (once it is listed).
-- **Manually:** download `Live-Translator-vX.Y.Z.zip` from the [releases](https://github.com/Veter1904/decky-live-translator/releases), then Decky → Settings → Developer → *Install plugin from ZIP file*.
+1. Download `Live-Translator-vX.Y.Z.zip` from the [latest release](https://github.com/Veter1904/decky-live-translator/releases/latest).
+2. Decky → Settings → Developer → *Install plugin from ZIP file*.
+
+The plugin is not in the Decky store. To update, install the ZIP of the new release the same way.
 
 ## Use
 

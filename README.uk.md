@@ -23,8 +23,10 @@
 
 ## Встановлення
 
-- **Магазин Decky:** відкрийте магазин Decky й встановіть *Live Translator* (коли плагін там з'явиться).
-- **Вручну:** завантажте `Live-Translator-vX.Y.Z.zip` зі сторінки [релізів](https://github.com/Veter1904/decky-live-translator/releases), далі Decky → Налаштування → Розробник → *Встановити плагін із ZIP*.
+1. Завантажте `Live-Translator-vX.Y.Z.zip` з [останнього релізу](https://github.com/Veter1904/decky-live-translator/releases/latest).
+2. Decky → Налаштування → Розробник → *Встановити плагін із ZIP*.
+
+У магазині Decky плагіна немає. Щоб оновити, так само встановіть ZIP нового релізу.
 
 ## Використання
 
